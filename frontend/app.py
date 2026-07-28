@@ -11,6 +11,9 @@ import requests
 import streamlit as st
 import pandas as pd
 from streamlit_lightweight_charts import renderLightweightCharts
+import requests
+import plotly.graph_objects as go
+from forecast import render_forecast_fan_chart
 
 API_BASE = "http://localhost:8000/api"
 
@@ -605,6 +608,7 @@ with st.container(border=True):
             st.caption("No data available for the selected stocks.")
 
 vspace(SPACE_MD)
+render_forecast_fan_chart(selected_symbol)
 
 # ----------------------------------------------------------------------------
 # ROW — Market Movers, top gainers/losers from GET /api/market/trending
@@ -689,3 +693,4 @@ vspace(SPACE_MD)
 # ----------------------------------------------------------------------------
 with st.expander("View raw data"):
     st.dataframe(df.sort_values("date", ascending=False), use_container_width=True)
+

@@ -1,9 +1,11 @@
+from email.mime import message
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 
 from app.routes import stocks, predict, auth
-from app.routes import stocks, predict, auth, market
+from app.routes import stocks, predict, auth, market,forecast
 ...
 
 
@@ -27,6 +29,7 @@ app.include_router(stocks.router)
 app.include_router(predict.router)
 app.include_router(auth.router)
 app.include_router(market.router)
+app.include_router(forecast.router)
 
 @app.get("/")
 def root():
@@ -36,3 +39,7 @@ def root():
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
+
+@app.post("/callbacks")
+def Handle_callbacks():
+    return{"message": "Callback received successfully."}
