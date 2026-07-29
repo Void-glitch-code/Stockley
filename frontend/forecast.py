@@ -1,10 +1,3 @@
-"""
-Fan chart component for the Streamlit dashboard. Call
-render_forecast_fan_chart(symbol) wherever your dashboard already shows the
-existing next-day prediction / candlestick chart for a selected stock.
-
-Requires: pip install plotly requests (if not already installed)
-"""
 import requests
 import plotly.graph_objects as go
 import streamlit as st

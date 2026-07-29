@@ -22,7 +22,6 @@ Reuses the exact same model-selection logic as train.py and
 train_direction.py (imported directly) so results are apples-to-apples
 with what's already being reported, just averaged over more windows.
 
-Usage: python -m app.ml.backtest
 """
 import numpy as np
 import pandas as pd
