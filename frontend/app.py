@@ -300,6 +300,14 @@ def fetch_prediction(symbol: str):
         return resp.json()
     except requests.exceptions.RequestException:
         return None
+@st.cache_data(ttl=300)
+def fetch_performance(symbol: str):
+    try:
+        resp = requests.get(f"{API_BASE}/stocks/{symbol}/performance", timeout=10)
+        resp.raise_for_status()
+        return resp.json()
+    except requests.exceptions.RequestException:
+        return None    
 
 
 @st.cache_data(ttl=300)
@@ -556,6 +564,83 @@ with st.container(border=True):
         ],
         key=f"chart-{selected_symbol}-{days}",
     )
+
+vspace(SPACE_MD)
+# ----------------------------------------------------------------------------
+# ROW 3c — Performance panel: trailing returns, volatility, 52-week range
+# ----------------------------------------------------------------------------
+with st.container(border=True):
+    card_marker()
+    st.markdown('<div class="stockley-card-label">Performance</div>', unsafe_allow_html=True)
+
+    perf = fetch_performance(selected_symbol)
+
+    if not perf:
+        st.markdown(
+            f'<div class="stat-value" style="font-size:15px; font-family:inherit; color:{SUBTEXT};">'
+            f"Performance data unavailable.</div>",
+            unsafe_allow_html=True,
+        )
+    else:
+        horizon_order = ["1W", "1M", "3M", "6M", "YTD", "1Y"]
+        cols = st.columns(6, gap="medium")
+        for col, label in zip(cols, horizon_order):
+            point = perf["returns"].get(label)
+            with col:
+                st.markdown(f'<div class="stat-label">{label}</div>', unsafe_allow_html=True)
+                if point and point.get("pct_change") is not None:
+                    pct = point["pct_change"]
+                    cls = "badge-green" if pct > 0 else ("badge-red" if pct < 0 else "badge-flat")
+                    arrow = "↑" if pct > 0 else ("↓" if pct < 0 else "•")
+                    st.markdown(
+                        f'<span class="stat-badge {cls}" style="font-size:14px;">{arrow} {abs(pct):.2f}%</span>',
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    st.markdown(
+                        '<span class="stat-badge badge-flat" style="opacity:0.5;">N/A</span>',
+                        unsafe_allow_html=True,
+                    )
+
+        vspace(SPACE_MD)
+
+        vol_left, vol_right = st.columns(2, gap="large")
+        for col, label in zip((vol_left, vol_right), ["1M", "3M"]):
+            vol = perf["volatility"].get(label)
+            with col:
+                st.markdown(f'<div class="stat-label">Volatility ({label}, annualized)</div>', unsafe_allow_html=True)
+                if vol and vol.get("annualized_pct") is not None:
+                    st.markdown(
+                        f'<div class="stat-value" style="font-size:22px;">{vol["annualized_pct"]:.2f}%</div>',
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    st.markdown(
+                        f'<div class="stat-value" style="font-size:15px; font-family:inherit; color:{SUBTEXT};">N/A</div>',
+                        unsafe_allow_html=True,
+                    )
+
+        fw = perf.get("fifty_two_week")
+        if fw:
+            vspace(SPACE_MD)
+            st.markdown('<div class="stat-label">52-Week Range</div>', unsafe_allow_html=True)
+            pos = max(0, min(100, fw["position_pct"]))
+            st.markdown(
+                f"""
+                <div style="position:relative; height:8px; border-radius:4px;
+                            background:linear-gradient(90deg, {RED}, {ACCENT}, {GREEN}); margin:14px 0 8px 0;">
+                    <div style="position:absolute; left:{pos}%; top:-6px; width:3px; height:20px;
+                                background:{TEXT}; border-radius:2px; transform:translateX(-1.5px);"></div>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-family:'JetBrains Mono',
+                            ui-monospace, monospace; color:{SUBTEXT}; font-size:12px;">
+                    <span>{format_price(selected_symbol, fw["low"])}</span>
+                    <span>Current: {format_price(selected_symbol, fw["current"])}</span>
+                    <span>{format_price(selected_symbol, fw["high"])}</span>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
 vspace(SPACE_MD)
 
