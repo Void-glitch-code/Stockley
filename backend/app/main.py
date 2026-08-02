@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 
-from app.routes import stocks, predict, auth
+from app.routes import stocks, predict, auth,watchlist
 from app.routes import stocks, predict, auth, market,forecast,performance
 ...
 
@@ -31,6 +31,7 @@ app.include_router(auth.router)
 app.include_router(market.router)
 app.include_router(forecast.router)
 app.include_router(performance.router)
+app.include_router(watchlist.router)
 
 @app.get("/")
 def root():
