@@ -14,6 +14,7 @@ from streamlit_lightweight_charts import renderLightweightCharts
 import requests
 import plotly.graph_objects as go
 from forecast import render_forecast_fan_chart
+from streamlit_tradingview import render_tradingview_link, render_tradingview_widget
 
 API_BASE = "http://localhost:8000/api"
 
@@ -566,6 +567,7 @@ with st.container(border=True):
     )
 
 vspace(SPACE_MD)
+
 # ----------------------------------------------------------------------------
 # ROW 3c — Performance panel: trailing returns, volatility, 52-week range
 # ----------------------------------------------------------------------------

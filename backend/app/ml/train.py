@@ -20,6 +20,7 @@ from sklearn.model_selection import TimeSeriesSplit
 from app.database import SessionLocal
 from app.models import Stock, HistoricalPrice
 from app.ml.features import build_features
+import xgboost as xgb
 
 MODELS_DIR = os.path.join(os.path.dirname(__file__), "saved_models")
 TEST_SIZE_FRACTION = 0.2  # last 20% of days held out for testing
