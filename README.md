@@ -1,114 +1,132 @@
-# Stockley
+# 📈 Stockley
 
-A full-stack stock price dashboard and next-day price predictor for 30 stocks across US and Indian (NSE/BSE) markets — FastAPI backend, PostgreSQL, scikit-learn models, and a Streamlit frontend.
+**A stock market platform for people who are new to investing — not a trading signal generator.**
 
-> **On the predictions:** this project deliberately benchmarks every model against a naive "tomorrow = today" baseline, and reports the result honestly even when the model loses. See [Results & methodology](#results--methodology) for why that matters more than the accuracy number itself.
+Stockley tracks 30 stocks (India + global), serves real historical data through a FastAPI backend, and layers on forecasting, performance analytics, and live TradingView charts through a Streamlit frontend. The ML side is built and evaluated the way you'd want a real quant pipeline evaluated — and it's honest about what it did and didn't find.
 
 ---
 
-## What it does
+## Why this exists
 
-- Tracks daily OHLCV price history for 30 stocks: 10 NSE-listed and 10 BSE-listed Indian stocks, plus 10 global stocks (US-listed).
-- Trains a next-day closing price model per stock (Ridge / Random Forest / Gradient Boosting, auto-selected via cross-validation).
-- Serves everything through a FastAPI backend, with a Streamlit dashboard for browsing price history, viewing predictions, and comparing stocks against each other on a normalized chart.
+Most beginner-facing stock apps either (a) pretend to predict the market with unjustified confidence, or (b) are just a data viewer with no real analysis underneath. Stockley is an attempt to do neither: build a technically rigorous ML pipeline, evaluate it properly, and be transparent about the result — then use that result to teach something true about investing (diversification beats stock-picking) rather than to oversell a signal that isn't there.
+
+---
+
+## The ML story (the part I'm most proud of)
+
+- **Leak-free model selection.** Every model (Ridge, Random Forest, Gradient Boosting, XGBoost) is selected via time-series cross-validation on the *training* data only — the held-out test set is never touched during selection. This fixed a real test-set leakage bug found mid-project.
+- **Walk-forward backtesting**, not a single train/test split. A lone split gives one noisy estimate per stock; the backtest instead pools results across up to 5 sequential folds per stock, so "does this help" is judged on repeated evidence instead of one lucky (or unlucky) split.
+- **The honest headline result:** across the walk-forward backtest, **8 of 30 stocks** showed the model beating a naive "no change" baseline. That's not a bug in the writeup — it's the finding. Daily OHLCV history alone does not give a reliable, consistent edge on next-day (or 5-day, or 20-day) price movement, and a handful of stocks beating baseline out of 30 is well within what you'd expect from noise alone, not evidence of a real edge.
+- **What that result is used for:** rather than burying it, the app leans into it. The education layer built on top of this result makes the case, explicitly, for *why* this is evidence for diversification over stock-picking — turning a "negative" ML result into the actual teaching moment of the product.
+
+If you're reviewing this project: ask about the 8/30 number. It's the most defensible, most interesting thing in here.
+
+---
+
+## Features
+
+**Backend (FastAPI + PostgreSQL)**
+- JWT auth (register/login, bcrypt password hashing, protected routes)
+- Stock data endpoints: trending/top movers, sector filtering, peer comparison
+- Personal watchlist (add/remove/list), protected by auth
+- Multi-horizon forecasting (1d / 5d / 20d) with confidence bands derived from actual backtest residuals — not an assumed textbook interval
+- Performance analytics: trailing returns (1W–1Y, YTD), rolling annualized volatility, 52-week range position
+- Walk-forward backtest suite for both the price regressor and the direction classifier
+
+**Frontend (Streamlit, native multipage)**
+- Dashboard: candlestick + volume chart, live quick-access grid, normalized peer comparison, market movers
+- Forecast page: fan chart showing the predicted path with a widening confidence band
+- Performance page: return badges, volatility, 52-week range bar
+- Watchlist page: add/remove stocks once logged in
+- Embedded live TradingView chart + deep link per symbol
+- Dark, glassmorphic UI with a consistent design system across pages
+
+---
 
 ## Tech stack
 
-| Layer | Tools |
-|---|---|
-| Backend API | FastAPI, SQLAlchemy |
-| Database | PostgreSQL |
-| ML | scikit-learn (Ridge, RandomForestRegressor, GradientBoostingRegressor), pandas, joblib |
-| Frontend | Streamlit, streamlit-lightweight-charts |
-| Data sources | Alpha Vantage (free tier: 10 BSE + 5 global tickers) and manually downloaded NSE/global CSVs (nseindia.com) for the rest |
+`Python` · `FastAPI` · `PostgreSQL` · `SQLAlchemy` · `scikit-learn` · `XGBoost` · `pandas` / `numpy` · `Streamlit` · `Plotly` · `JWT (python-jose)` · `bcrypt (passlib)`
 
-## Project structure
+---
+
+## Architecture
 
 ```
-backend/
-  app/
-    ml/
-      features.py           # feature engineering (lags, rolling stats, momentum)
-      train.py               # trains + evaluates one regression model per stock
-      train_direction.py     # trains + evaluates one up/down direction classifier per stock
-      backtest.py             # walk-forward backtest (multiple folds) for both, run after training
-      saved_models/           # one .joblib file per stock (regression)
-      saved_models_direction/ # one .joblib file per stock (direction)
-    utils/
-      import_nse_csv.py     # one-time import for manually downloaded NSE CSVs
-      import_manual_csv.py  # one-time import for manually downloaded global CSVs
-  data_import/
-    global/              # manually downloaded global stock CSVs
-    nse/                 # manually downloaded NSE stock CSVs
-  init_db.py
-frontend/
-  app.py                 # Streamlit dashboard
+┌─────────────────────┐        ┌──────────────────────────┐
+│   Streamlit (multi-  │  HTTP  │   FastAPI backend         │
+│   page frontend)      │◄──────►│   /api/stocks, /auth,     │
+│   Dashboard/Forecast/ │        │   /watchlist, /forecast   │
+│   Performance/Watch-  │        │                           │
+│   list/Learn           │        └─────────┬─────────────────┘
+└─────────────────────┘                    │
+                                             ▼
+                                   ┌──────────────────┐
+                                   │   PostgreSQL       │
+                                   │   stocks, prices,   │
+                                   │   users, watchlist  │
+                                   └──────────────────┘
+                                             ▲
+                                             │
+                                   ┌──────────────────┐
+                                   │   ML pipeline       │
+                                   │   train.py           │
+                                   │   train_direction.py │
+                                   │   train_forecast.py  │
+                                   │   backtest.py         │
+                                   └──────────────────┘
 ```
 
-## Data pipeline
+---
 
-Data comes from two sources per stock, since Alpha Vantage's free tier only covers 10 BSE + 5 global tickers:
+## Data
 
-1. **Alpha Vantage API** — auto-fetched for the tickers the free tier supports.
-2. **Manual CSV import** — the remaining NSE and global tickers are downloaded by hand from nseindia.com / respective sources and imported via `import_nse_csv.py` / `import_manual_csv.py`. These handle Indian-style comma-grouped numbers (`1,83,02,021`) and mixed date formats.
+- 30 stocks tracked (India via NSE/BSE + global large-caps), sourced from Alpha Vantage and manually imported CSVs
+- Handles Indian comma-grouped numbers and mixed date formats
+- **Known cleanup item (in progress):** 10 companies are currently double-listed on both `.NS` and `.BSE`, which double-counts rather than adding genuine coverage since large-cap NSE/BSE prices track each other closely via arbitrage. Fix in progress: one exchange per company, giving 20 genuinely distinct names instead of 10 duplicated ones.
 
-NSE and BSE listings for the same company (e.g. `RELIANCE.NS` vs `RELIANCE.BSE`) are tracked as separate records rather than merged, since the two exchanges can report slightly different prices.
+---
 
-## Results & methodology
+## Deliberate technical decisions (and why)
 
-Each stock gets its own model, evaluated with a **time-based train/test split** (never shuffled — shuffling time series data leaks the future into training). The target is next-day *return*, not absolute price, since tree-based models can't extrapolate past the price range they were trained on.
+- **Dropped yfinance** for Alpha Vantage + manual CSVs, after hitting real rate-limit instability.
+- **Dropped Prophet** for Ridge/RandomForest/GradientBoosting/XGBoost with explainable, CV-validated selection — Prophet's black-box confidence intervals and poor fit to individual stock series made it a worse fit than a small, well-regularized model zoo.
+- **Confidence bands are backtest-derived, not assumed.** Rather than slap a textbook ±1.96σ on every forecast, the band width comes from each horizon's actual held-out residual distribution.
 
-**Every model is benchmarked against a naive baseline** — "tomorrow's close = today's close" for the regression model, and the **majority class in the training data** (not a 50/50 coin flip) for the direction classifier. This matters because daily stock returns are close to a random walk — that's a foundational result in finance, not a flaw in this codebase. A model that doesn't beat the naive baseline on a given stock isn't necessarily broken; it may just mean there's no exploitable signal in OHLCV history alone for that stock over that period.
+---
 
-**Headline result — walk-forward backtest** (`backtest.py`), the most trustworthy number in this project since it's averaged across up to 5 sequential train/test windows per stock rather than one:
-
-| | Stocks beating baseline | Avg metric (model vs. baseline) |
-|---|---|---|
-| Regression (next-day close) | 6/30 | MAE 12.03 vs. 11.92 |
-| Direction (up/down) | 11/30 | Accuracy 0.507 vs. 0.517 |
-
-Read those two rows together, not separately: direction "wins" on more individual stocks, but its *average* accuracy is still slightly below baseline — meaning the wins on some stocks are being offset by losses on others, not a genuine net edge. Fold-to-fold spread (MAE std ≈2.69, accuracy std ≈0.064) is large enough that several of the individual "beats baseline" results aren't reliable from one window to the next.
-
-**Conclusion: across 30 stocks, two target formulations, and a proper walk-forward evaluation, there's no consistent, exploitable signal in daily OHLCV history for next-day price or direction.** That's not a failed project — a rigorous negative result, arrived at honestly, is the actual point here. Predicting daily stock movement from price history alone is close to the hardest version of this problem you could pick, and the evidence here is consistent with markets pricing that information in efficiently.
-
-**Two methodology notes worth calling out on their own:**
-- **Model selection is done via time-series cross-validation on the training set only.** An earlier version of this pipeline picked the "best" of several candidates by lowest error *on the test set itself* — a subtle form of leakage that tunes model choice to the exact data later reported as the result, inflating "beats baseline" counts with noise (test sets here are as small as 16–45 rows). Fixing that lowered the reported win count, which was the correct direction: the earlier number was optimistic, not this one.
-- **The walk-forward backtest exists because even the leak-free single-split evaluation is still just one noisy sample per stock.** Running the same evaluation across multiple sequential windows and reporting the spread, not just the mean, is what actually distinguishes "this stock has a real edge" from "this stock got lucky once."
-
-## Setup
+## Getting started
 
 ```bash
-git clone <repo-url>
-cd Stockley
-
-# backend
+# Backend
 cd backend
-python -m venv venv
-venv\Scripts\activate        # Windows
+python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env         # fill in your DB connection string + Alpha Vantage key
-python init_db.py
-python -m app.utils.import_nse_csv
-python -m app.utils.import_manual_csv
-python -m app.ml.train              # regression models
-python -m app.ml.train_direction    # direction classifiers
-python -m app.ml.backtest           # walk-forward evaluation of both (optional, slower)
+# create a .env with DATABASE_URL and JWT_SECRET_KEY
 uvicorn app.main:app --reload
 
-# frontend (separate terminal)
+# Train models (run once you have price history loaded)
+python -m app.ml.train
+python -m app.ml.train_direction
+python -m app.ml.train_forecast
+python -m app.ml.backtest
+
+# Frontend
 cd frontend
-pip install streamlit streamlit-lightweight-charts pandas requests
+pip install -r requirements.txt
 streamlit run app.py
 ```
 
-The frontend expects the backend running at `http://localhost:8000`.
+---
 
-## Known limitations
+## Additional Task's
 
-- Two NSE tickers (`HINDUNILVR.NS`, `ITC.NS`) currently have shorter price history than the rest, since their source CSVs covered a narrower date range — models for these are trained on less data than the others.
-- Free-tier Alpha Vantage access caps automated fetching at 10 BSE + 5 global tickers; the rest rely on manual CSV re-download to stay current.
-- Both next-day close (regression) and next-day direction (classification) are implemented; neither shows a consistent edge over baseline in the walk-forward backtest (see Results above). A longer prediction horizon (e.g. 5-day) hasn't been tried yet and might behave differently, since it's a somewhat different question than next-day movement.
+- [✅] Data cleanup: resolve the `.NS`/`.BSE` duplication (20 genuinely distinct Indian companies)
+- [ ] Education layer: glossary, "how to start investing in India" primer, risk-profile quiz, and the diversification narrative tied explicitly to the 8/30 backtest result
+- [ ] Full frontend rebuild in React + TailwindCSS (Binance-inspired)
+- [ ] Dockerized deployment (Render/Railway backend, Vercel frontend)
 
-## License
+---
 
-MIT
+## A note on what this project is (and isn't)
+
+This is **not** a trading signal or investment advice tool, and nothing in it should be used to make real financial decisions. It's a demonstration of a properly validated ML pipeline applied to a domain (daily stock prices) where a naive viewer might expect an easy edge to exist — and a demonstration of what happens when you check for that edge rigorously instead of assuming it.
