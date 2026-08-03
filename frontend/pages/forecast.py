@@ -1,29 +1,30 @@
 """
-pages/dashboard.py — main overview page: quick-access grid, ticker/horizon
-controls, stat cards, candlestick chart + TradingView, peer comparison,
-market movers, raw data.
-
-CSS and auth are already handled by app.py before this page runs.
+pages/forecast.py — the full stock deep-dive: ticker/horizon controls,
+stat cards, candlestick + volume chart, TradingView link/widget, the
+multi-horizon forecast fan chart, and peer comparison. Dashboard stays
+lightweight (welcome + quick access + market movers); this page is where
+all the per-stock detail lives.
 """
 import requests
 import streamlit as st
 import pandas as pd
+import plotly.graph_objects as go
 from streamlit_lightweight_charts import renderLightweightCharts
 
 from theme import (
     vspace, card_marker, stat_card, format_price,
-    SPACE_SM, SPACE_MD, SPACE_LG, PANEL, SUBTEXT, BORDER, GREEN, RED, ACCENT, GRID_LINE,
+    SPACE_MD, SPACE_LG, PANEL, SUBTEXT, BORDER, GREEN, RED, ACCENT, GRID_LINE, BG,
 )
-from data import fetch_stocks, fetch_stock_detail, fetch_prediction, fetch_trending, fetch_quick_stats
+from data import fetch_stocks, fetch_stock_detail, fetch_prediction, fetch_forecast
 from streamlit_tradingview import render_tradingview_link, render_tradingview_widget
 
 st.markdown(
     """
     <div class="stockley-header">
-        <span class="stockley-icon">📈</span>
+        <span class="stockley-icon">🔮</span>
         <div>
-            <div class="stockley-title">Stockley</div>
-            <div class="stockley-caption">Real historical data, served from your FastAPI backend.</div>
+            <div class="stockley-title" style="font-size:26px;">Forecast</div>
+            <div class="stockley-caption">Chart, live view, multi-horizon forecast, and peer comparison for any stock.</div>
         </div>
     </div>
     """,
@@ -60,47 +61,6 @@ QUICK_ACCESS = [
 ]
 
 # ----------------------------------------------------------------------------
-# ROW 0 — quick-access grid
-# ----------------------------------------------------------------------------
-with st.container(border=True):
-    card_marker()
-    st.markdown('<div class="stockley-card-label">Top Global Stocks</div>', unsafe_allow_html=True)
-    quick_cols = st.columns(5, gap="medium")
-    for col, (sym, display_name) in zip(quick_cols, QUICK_ACCESS):
-        with col:
-            if sym not in symbol_list:
-                st.markdown(
-                    f'<div class="quick-ticker">{sym}</div>'
-                    f'<div class="stat-value" style="font-size:14px;">Not tracked yet</div>',
-                    unsafe_allow_html=True,
-                )
-                continue
-            stats = fetch_quick_stats(sym)
-            price_str = format_price(sym, stats["last_price"] if stats else None)
-            pct = stats.get("pct_change") if stats else None
-            badge = ""
-            if pct is not None:
-                cls = "badge-green" if pct > 0 else ("badge-red" if pct < 0 else "badge-flat")
-                arrow = "↑" if pct > 0 else ("↓" if pct < 0 else "•")
-                badge = f'<span class="stat-badge {cls}">{arrow} {abs(pct):.2f}%</span>'
-            st.markdown(
-                f"""
-                <div class="stat-label">{display_name}</div>
-                <div class="quick-ticker">{sym}</div>
-                <div class="stat-value" style="font-size:20px;">{price_str}</div>
-                {badge}
-                """,
-                unsafe_allow_html=True,
-            )
-            vspace(SPACE_SM)
-            if st.button("View chart", key=f"quick_{sym}", use_container_width=True):
-                st.session_state["ticker_pills"] = sym
-                st.session_state["selected_symbol"] = sym
-                st.rerun()
-
-vspace(SPACE_MD)
-
-# ----------------------------------------------------------------------------
 # ROW 1 — controls
 # ----------------------------------------------------------------------------
 with st.container(border=True):
@@ -108,8 +68,11 @@ with st.container(border=True):
     ctrl_left, ctrl_right = st.columns(2, gap="large")
     with ctrl_left:
         st.markdown('<div class="stockley-card-label">Stock ticker</div>', unsafe_allow_html=True)
+        default_symbol = st.session_state.get("selected_symbol", symbol_list[0])
+        if default_symbol not in symbol_list:
+            default_symbol = symbol_list[0]
         selected_symbol = st.pills(
-            "Stock ticker", options=symbol_list, default=symbol_list[0],
+            "Stock ticker", options=symbol_list, default=default_symbol,
             selection_mode="single", label_visibility="collapsed", key="ticker_pills",
         )
     with ctrl_right:
@@ -122,7 +85,6 @@ with st.container(border=True):
 vspace(SPACE_MD)
 
 selected_symbol = selected_symbol or symbol_list[0]
-# Persist so Forecast/Performance pages pick up the same stock automatically.
 st.session_state["selected_symbol"] = selected_symbol
 
 horizon_label = horizon_label or "6 Months"
@@ -256,7 +218,76 @@ with st.container(border=True):
 vspace(SPACE_MD)
 
 # ----------------------------------------------------------------------------
-# ROW — Peer comparison
+# ROW 4 — forecast fan chart
+# ----------------------------------------------------------------------------
+with st.container(border=True):
+    card_marker()
+    st.markdown(
+        f'<div class="stockley-card-label">{selected_symbol} — Forecast · uncertainty widens with horizon</div>',
+        unsafe_allow_html=True,
+    )
+
+    forecast = fetch_forecast(selected_symbol)
+
+    if not forecast:
+        st.markdown(
+            f'<div class="stat-value" style="font-size:15px; font-family:inherit; color:{SUBTEXT};">'
+            f"Forecast models not trained yet for {selected_symbol}. "
+            f"Run <code>python -m app.ml.train_forecast</code>.</div>",
+            unsafe_allow_html=True,
+        )
+    else:
+        last_close = forecast["last_close"]
+        last_date = forecast["last_date"]
+        points = forecast["points"]
+
+        x = [0] + [p["horizon_days"] for p in points]
+        y_mid = [last_close] + [p["predicted_price"] for p in points]
+        y_lower = [last_close] + [p["lower_bound"] for p in points]
+        y_upper = [last_close] + [p["upper_bound"] for p in points]
+
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(
+            x=x + x[::-1], y=y_upper + y_lower[::-1],
+            fill="toself", fillcolor="rgba(0,229,255,0.12)",
+            line=dict(color="rgba(255,255,255,0)"),
+            hoverinfo="skip", showlegend=True, name="Confidence band",
+        ))
+        fig.add_trace(go.Scatter(
+            x=x, y=y_mid, mode="lines+markers",
+            line=dict(color=ACCENT, width=2), marker=dict(size=6, color=ACCENT),
+            name="Predicted price",
+        ))
+        fig.add_trace(go.Scatter(
+            x=[0], y=[last_close], mode="markers",
+            marker=dict(size=11, color=GREEN, line=dict(width=2, color=BG)),
+            name=f"Last close ({last_date})",
+        ))
+        fig.update_layout(
+            height=420,
+            margin=dict(l=10, r=10, t=10, b=10),
+            paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+            font=dict(color=SUBTEXT, family="JetBrains Mono, ui-monospace, monospace"),
+            xaxis=dict(title="Trading days ahead", gridcolor=GRID_LINE, zerolinecolor=GRID_LINE, color=SUBTEXT),
+            yaxis=dict(
+                title="Price", gridcolor=GRID_LINE, zerolinecolor=GRID_LINE, color=SUBTEXT,
+                tickprefix="₹" if selected_symbol.endswith((".NS", ".BSE")) else "$",
+            ),
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, bgcolor="rgba(0,0,0,0)"),
+            hovermode="x unified",
+        )
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        st.caption(
+            "The band widens further out because forecast confidence genuinely "
+            "decreases with horizon — this mirrors the walk-forward backtest "
+            "finding that there's no reliable single-stock edge in daily OHLCV "
+            "history, and is itself part of the educational point of this tool."
+        )
+
+vspace(SPACE_MD)
+
+# ----------------------------------------------------------------------------
+# ROW 5 — Peer comparison
 # ----------------------------------------------------------------------------
 with st.container(border=True):
     card_marker()
@@ -290,70 +321,6 @@ with st.container(border=True):
             st.caption(f"Rebased to 0% at the start of the selected {horizon_label.lower()} window.")
         else:
             st.caption("No data available for the selected stocks.")
-
-vspace(SPACE_MD)
-
-# ----------------------------------------------------------------------------
-# ROW — Market Movers
-# ----------------------------------------------------------------------------
-with st.container(border=True):
-    card_marker()
-    st.markdown('<div class="stockley-card-label">Market Movers — Today\'s Top Gainers & Losers</div>', unsafe_allow_html=True)
-    trending = fetch_trending()
-    if not trending:
-        st.caption("Trending data unavailable — check the backend is running and /api/market/trending is up.")
-    else:
-        gainers = trending.get("gainers", [])
-        losers = trending.get("losers", [])
-        mv_left, mv_right = st.columns(2, gap="large")
-        with mv_left:
-            st.markdown(f'<div class="stat-label" style="color:{GREEN};">Top Gainers</div>', unsafe_allow_html=True)
-            if not gainers:
-                st.caption("No gainers to show.")
-            for item in gainers[:5]:
-                sym = item["symbol"]
-                price_str = format_price(sym, item.get("price"))
-                pct = item.get("pct_change", 0.0)
-                st.markdown(
-                    f"""
-                    <div style="display:flex; justify-content:space-between; align-items:center;
-                                padding:10px 0; border-bottom:1px solid {BORDER};">
-                        <div>
-                            <div class="quick-ticker">{sym}</div>
-                            <div class="stockley-caption">{item.get("name", "")}</div>
-                        </div>
-                        <div style="text-align:right;">
-                            <div class="stat-value" style="font-size:16px; margin-bottom:2px;">{price_str}</div>
-                            <span class="stat-badge badge-green">↑ {abs(pct):.2f}%</span>
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-        with mv_right:
-            st.markdown(f'<div class="stat-label" style="color:{RED};">Top Losers</div>', unsafe_allow_html=True)
-            if not losers:
-                st.caption("No losers to show.")
-            for item in losers[:5]:
-                sym = item["symbol"]
-                price_str = format_price(sym, item.get("price"))
-                pct = item.get("pct_change", 0.0)
-                st.markdown(
-                    f"""
-                    <div style="display:flex; justify-content:space-between; align-items:center;
-                                padding:10px 0; border-bottom:1px solid {BORDER};">
-                        <div>
-                            <div class="quick-ticker">{sym}</div>
-                            <div class="stockley-caption">{item.get("name", "")}</div>
-                        </div>
-                        <div style="text-align:right;">
-                            <div class="stat-value" style="font-size:16px; margin-bottom:2px;">{price_str}</div>
-                            <span class="stat-badge badge-red">↓ {abs(pct):.2f}%</span>
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
 
 vspace(SPACE_MD)
 
