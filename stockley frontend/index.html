@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stockley</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- Signature element: live ticker tape carrying prices AND the honest
+       backtest result -- the one thing that marks this as Stockley and not
+       a reskinned exchange. -->
+  <header class="ticker-tape" role="status" aria-label="Live market ticker">
+    <span class="ticker-live-dot"><span>Live</span></span>
+    <div class="ticker-track" id="tickerTrack">
+      <span class="ticker-loading">Loading market data…</span>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Primary">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">📈</span>
+        <span class="brand-name">Stockley</span>
+      </div>
+
+      <nav class="nav" aria-label="Sections">
+        <a href="#/dashboard" class="nav-link" data-page="dashboard"><span class="nav-icon" aria-hidden="true">🏠</span><span>Dashboard</span></a>
+        <a href="#/forecast" class="nav-link" data-page="forecast"><span class="nav-icon" aria-hidden="true">🔮</span><span>Forecast</span></a>
+        <a href="#/performance" class="nav-link" data-page="performance"><span class="nav-icon" aria-hidden="true">📈</span><span>Performance</span></a>
+        <a href="#/watchlist" class="nav-link" data-page="watchlist"><span class="nav-icon" aria-hidden="true">⭐</span><span>Watchlist</span></a>
+        <a href="#/learn" class="nav-link" data-page="learn"><span class="nav-icon" aria-hidden="true">🎓</span><span>Learn</span></a>
+      </nav>
+
+      <div class="account-panel" id="accountPanel">
+        <!-- populated by script.js: login/register forms or logged-in state -->
+      </div>
+    </aside>
+
+    <main class="main-content">
+
+      <!-- ============================== DASHBOARD ============================== -->
+      <section id="page-dashboard" class="page active" aria-labelledby="dashboard-heading">
+        <div class="card hero-card">
+          <div class="hero">
+            <span class="hero-icon" aria-hidden="true">📈</span>
+            <h1 class="hero-title" id="dashboard-heading">Stockley</h1>
+            <p class="hero-caption">Real historical data, served from your FastAPI backend.</p>
+          </div>
+
+          <div class="hero-welcome">
+            <h2>Welcome to Stockley 👋</h2>
+            <p>A stock market platform built for people who are new to investing — not a
+              trading signal generator. Explore real historical data across 30 India and
+              global stocks, see honestly-evaluated forecasts, and learn the fundamentals
+              along the way.</p>
+          </div>
+
+          <div class="hero-actions">
+            <span class="hero-actions-label">Jump to</span>
+            <div class="hero-links">
+              <a href="#/forecast" class="hero-link hero-link-primary"><span aria-hidden="true">🔮</span> Forecast</a>
+              <a href="#/performance" class="hero-link"><span aria-hidden="true">📈</span> Performance</a>
+              <a href="#/watchlist" class="hero-link"><span aria-hidden="true">⭐</span> Watchlist</a>
+              <a href="#/learn" class="hero-link"><span aria-hidden="true">🎓</span> Learn</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-label">Top Global Stocks</div>
+          <div class="quick-grid" id="quickAccessGrid"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-label">Market Movers — Today's Top Gainers &amp; Losers</div>
+          <div class="movers-grid">
+            <div>
+              <div class="movers-heading movers-heading-green">Top Gainers</div>
+              <div id="gainersList" class="movers-list"></div>
+            </div>
+            <div>
+              <div class="movers-heading movers-heading-red">Top Losers</div>
+              <div id="losersList" class="movers-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== FORECAST ============================== -->
+      <section id="page-forecast" class="page" aria-labelledby="forecast-heading">
+        <div class="page-header">
+          <h1 class="page-title" id="forecast-heading">🔮 Forecast</h1>
+          <p class="page-caption">Chart, live view, multi-horizon forecast, and peer comparison for any stock.</p>
+        </div>
+
+        <div class="card">
+          <div class="controls-row">
+            <div>
+              <div class="card-label">Stock ticker</div>
+              <div class="pill-group" id="tickerPills"></div>
+            </div>
+            <div>
+              <div class="card-label">Time horizon</div>
+              <div class="pill-group" id="horizonPills"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stat-grid" id="forecastStatCards"></div>
+
+        <div class="card">
+          <div class="chart-header">
+            <div class="card-label" id="forecastChartLabel">—</div>
+            <a href="#" class="tv-link" id="tvLink" target="_blank" rel="noopener noreferrer">Open in TradingView ↗</a>
+          </div>
+          <div id="candlestickChart" class="chart-container" style="height:480px;"></div>
+          <div id="volumeChart" class="chart-container" style="height:140px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-label" id="tvWidgetLabel">Live (TradingView)</div>
+          <div id="tvWidgetContainer" style="height:400px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-label" id="fanChartLabel">Forecast — uncertainty widens with horizon</div>
+          <div id="fanChartMessage" class="muted-message"></div>
+          <canvas id="fanChart" height="120"></canvas>
+          <p class="chart-note" id="fanChartNote"></p>
+        </div>
+
+        <div class="card">
+          <div class="card-label">Peer Comparison — Normalized % Change</div>
+          <div id="peerCompareSelect" class="pill-group"></div>
+          <canvas id="peerChart" height="100"></canvas>
+          <p class="chart-note" id="peerChartNote"></p>
+        </div>
+
+        <div class="card">
+          <details>
+            <summary class="card-label" style="cursor:pointer;">View raw data</summary>
+            <div class="table-wrap"><table id="rawDataTable"></table></div>
+          </details>
+        </div>
+      </section>
+
+      <!-- ============================== PERFORMANCE ============================== -->
+      <section id="page-performance" class="page" aria-labelledby="performance-heading">
+        <div class="page-header">
+          <h1 class="page-title" id="performance-heading">📈 Performance</h1>
+          <p class="page-caption">Trailing returns, rolling volatility, and 52-week range.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-label">Stock</div>
+          <select id="performanceSymbolSelect" class="select-input"></select>
+        </div>
+
+        <div class="card">
+          <div class="card-label" id="performanceLabel">—</div>
+          <div class="returns-row" id="returnsRow"></div>
+          <div class="vol-row" id="volRow"></div>
+          <div id="rangeBarWrap"></div>
+        </div>
+      </section>
+
+      <!-- ============================== WATCHLIST ============================== -->
+      <section id="page-watchlist" class="page" aria-labelledby="watchlist-heading">
+        <div class="page-header">
+          <h1 class="page-title" id="watchlist-heading">⭐ Watchlist</h1>
+          <p class="page-caption">Stocks you're tracking.</p>
+        </div>
+
+        <div id="watchlistLoggedOut" class="card" style="display:none;">
+          <p class="muted-message">Log in from the sidebar to build a watchlist.</p>
+        </div>
+
+        <div id="watchlistLoggedIn" style="display:none;">
+          <div class="card">
+            <div class="card-label">Add a stock</div>
+            <div class="add-row">
+              <select id="watchlistAddSelect" class="select-input"></select>
+              <button id="watchlistAddBtn" class="btn btn-primary">Add</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-label">Your Watchlist</div>
+            <div id="watchlistItems"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== LEARN ============================== -->
+      <section id="page-learn" class="page" aria-labelledby="learn-heading">
+        <div class="page-header">
+          <h1 class="page-title" id="learn-heading">🎓 Learn</h1>
+          <p class="page-caption">Glossary, investing basics, and what the ML results actually mean.</p>
+        </div>
+        <div class="card">
+          <p class="muted-message">
+            Coming soon — glossary, the India investing primer, the no-reliable-edge →
+            diversification narrative, and the risk-profile quiz land here.
+          </p>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="js/utils.js"></script>
+<script src="js/api.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/ticker.js"></script>
+<script src="js/dashboard.js"></script>
+<script src="js/forecast.js"></script>
+<script src="js/performance.js"></script>
+<script src="js/watchlist.js"></script>
+<script src="js/router.js"></script>
+  
+</body>
+</html>
