@@ -1,23 +1,3 @@
-"""
-Trains a next-day price DIRECTION classifier (up/down) for each stock,
-complementary to the regression model in train.py.
-
-Why direction instead of exact price:
-Predicting the exact next-day close is hard to beat a naive baseline on for
-liquid stocks (see train.py's findings) -- "no change" is a deceptively
-strong guess when day-to-day price movement is close to a random walk.
-Direction is a different, often more tractable question: even a modest
-edge over chance is a genuinely interesting result, and there's no
-equivalent "trivially strong" baseline the way there is for exact price.
-
-Baseline used here: the MAJORITY CLASS in the training data (e.g. if a
-stock went up on 54% of training days, "always predict up" gets 54%
-accuracy) -- NOT a naive 50/50 coin flip. Most stocks drift upward more
-often than not over multi-year windows, so a 50/50 baseline would be too
-easy to beat and not a fair test.
-
-Usage: python -m app.ml.train_direction
-"""
 import os
 import joblib
 import numpy as np

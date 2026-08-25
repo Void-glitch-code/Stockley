@@ -1,12 +1,3 @@
-"""
-Performance panel endpoint: trailing returns over several horizons, rolling
-volatility, and position within the 52-week range -- all derived from data
-already in `historical_prices`, no new data sources needed.
-
-Save as app/routes/performance.py.
-Requires: pip install python-dateutil (usually already present via pandas,
-but not guaranteed -- check before running).
-"""
 import numpy as np
 import pandas as pd
 from dateutil.relativedelta import relativedelta
@@ -19,9 +10,7 @@ from app.models import Stock, HistoricalPrice
 
 router = APIRouter(prefix="/api/stocks", tags=["performance"])
 
-# Horizon label -> how far back from the latest date to look, in CALENDAR
-# time (not trading-day counts) -- "3 months ago" means 3 calendar months
-# ago, then we snap to the closest trading day on or before that date.
+
 RETURN_HORIZONS = {
     "1W": relativedelta(weeks=1),
     "1M": relativedelta(months=1),

@@ -132,19 +132,7 @@ def predict_next_close(symbol: str, db: Session = Depends(get_db)):
 
 @router.get("/{symbol}/direction")
 def predict_direction(symbol: str, db: Session = Depends(get_db)):
-    """
-    Predicts whether tomorrow's close will be UP or DOWN (not the exact
-    price -- see the base /predict/{symbol} endpoint for that). Uses a
-    separate classifier trained by `python -m app.ml.train_direction`.
-
-    IMPORTANT CONTEXT (surfaced in the response, not just this docstring):
-    Individual-stock accuracy at this data scale is noisy -- test sets are
-    as small as 16-45 rows per stock. The pooled accuracy across all stocks
-    (~53% vs ~50% baseline, as of the last full training run) is a more
-    trustworthy signal than any single stock's number. This endpoint
-    returns the model's own historical accuracy/baseline alongside the
-    prediction so the caller isn't given a bare, unqualified "UP"/"DOWN".
-    """
+    
     symbol = symbol.upper()
     stock = db.query(Stock).filter(Stock.symbol == symbol).first()
     if stock is None:

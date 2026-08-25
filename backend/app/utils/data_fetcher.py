@@ -1,11 +1,3 @@
-"""
-Fetches historical OHLCV data from Alpha Vantage and stores it in the
-database. Free tier limits: 5 requests/minute, 25 requests/day, and only
-outputsize=compact (last ~100 trading days) -- "full" history is now a
-premium-only feature. 100 days is enough to train a baseline model on.
-
-Usage: python -m app.utils.data_fetcher
-"""
 import os
 import time
 import requests
@@ -23,12 +15,6 @@ BASE_URL = "https://www.alphavantage.co/query"
 
 # Alpha Vantage uses ".BSE" suffix for Indian stocks (not ".NS")
 STOCK_SYMBOLS = {
-    # --- Indian equities (BSE) -- 10 calls ---
-    # Deliberately DIFFERENT companies from the 10 .NS stocks (manually
-    # backfilled via NSE, see import_nse_csv.py) -- the original list had
-    # the same 10 companies on both exchanges, which double-counts rather
-    # than adding real coverage (BSE/NSE prices track closely via
-    # arbitrage). This set gives 20 genuinely distinct Indian companies.
     "LT.BSE": ("Larsen & Toubro", "Infrastructure"),
     "BAJFINANCE.BSE": ("Bajaj Finance", "Finance"),
     "MARUTI.BSE": ("Maruti Suzuki", "Automotive"),
@@ -38,17 +24,7 @@ STOCK_SYMBOLS = {
     "WIPRO.BSE": ("Wipro", "IT"),
     "AXISBANK.BSE": ("Axis Bank", "Finance"),
     "NTPC.BSE": ("NTPC", "Energy"),
-    "HCLTECH.BSE": ("HCL Technologies", "IT"),  # replaced TATAMOTORS.BSE -- also rejected by
-                                                  # Alpha Vantage ("Invalid API call"), same as JIOFIN.BSE
-
-    # --- Global mega-caps via Alpha Vantage -- 5 calls ---
-    # Plain tickers -- Alpha Vantage supports US-listed stocks natively, no suffix needed.
-    # Total: 10 + 5 = 15 calls/day, well under the 25/day free-tier cap.
-    # Apple, NVIDIA, Meta, Intel, AMD are handled separately via manual CSV
-    # backfill instead (see import_manual_csv.py) -- swapped groups from the
-    # original plan since those 5 got downloaded manually by mistake, and
-    # swapping which group is "API" vs "manual" doesn't change anything
-    # (5+5 either way), so no re-downloading was needed.
+    "HCLTECH.BSE": ("HCL Technologies", "IT"),  
     "TSLA": ("Tesla", "Consumer Discretionary"),
     "ORCL": ("Oracle", "Technology"),
     "MSFT": ("Microsoft", "Technology"),

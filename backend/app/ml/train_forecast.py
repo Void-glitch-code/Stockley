@@ -1,17 +1,3 @@
-"""
-Multi-horizon extension of train.py: trains separate regression models for
-5-day and 20-day ahead price targets, in addition to the existing next-day
-model. Reuses the exact same feature set, candidate models, and leak-free
-CV selection logic as train.py (imported directly) -- only the horizon
-(and therefore the target column) changes.
-
-Also records the residual distribution on the held-out test set for each
-(stock, horizon) pair. This is used at serving time to build an honest
-confidence band around the forecast path, rather than an assumed textbook
-+/-1.96 sigma interval.
-
-Usage: python -m app.ml.train_forecast
-"""
 import os
 import joblib
 import numpy as np
@@ -51,12 +37,7 @@ def load_price_history(db, stock_id: int) -> pd.DataFrame:
 
 
 def add_horizon_target(features_df: pd.DataFrame, horizon: int) -> pd.DataFrame:
-    """
-    Overwrites the (next-day) target/target_return columns that build_features
-    produced with horizon-days-ahead versions instead. Shifting is done in
-    ROW terms -- i.e. `horizon` TRADING days ahead, not calendar days -- which
-    is consistent with how build_features already defines its 1-day target.
-    """
+   
     df = features_df.copy()
     df["target"] = df["close"].shift(-horizon)
     df["target_return"] = (df["target"] - df["close"]) / df["close"]

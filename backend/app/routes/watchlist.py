@@ -1,7 +1,4 @@
-"""
-Watchlist endpoints, all protected by get_current_user (Bearer JWT).
-Save as app/routes/watchlist.py.
-"""
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session

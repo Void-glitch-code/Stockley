@@ -1,25 +1,3 @@
-"""
-One-time import for historical price data downloaded manually (via Google
-Sheets GOOGLEFINANCE or Nasdaq.com's Historical Data export), for the 5
-global stocks NOT covered by the Alpha Vantage fetcher: Apple, NVIDIA,
-Meta, Intel, AMD.
-
-These are handled separately (rather than adding them to data_fetcher.py)
-to stay within Alpha Vantage's 25-calls/day free tier limit -- see
-STOCK_SYMBOLS in data_fetcher.py for the 15 stocks that DO use the API.
-
-Usage:
-    Place CSVs in backend/data_import/global/, named exactly like the keys
-    below (e.g. data_import/global/TSLA.csv), then run:
-        python -m app.utils.import_manual_csv
-
-Expected CSV columns (case-insensitive, order doesn't matter):
-    Date, Open, High, Low, Close, Volume
-This matches both Nasdaq.com's export and a GOOGLEFINANCE() sheet exported
-to CSV. If your columns are named differently (e.g. "Close/Last" from
-Nasdaq, or extra columns like Adj Close), the column-mapping section below
-handles the common variants -- add more if your source differs.
-"""
 import os
 import pandas as pd
 from sqlalchemy.orm import Session

@@ -1,28 +1,3 @@
-"""
-Walk-forward backtest for both the price-regression model (train.py) and
-the direction classifier (train_direction.py).
-
-WHY: a single train/test split (what train.py and train_direction.py use
-day-to-day) gives one noisy estimate per stock -- test sets are as small
-as 16-45 rows, so a stock's "beats baseline" result can easily flip on
-sampling luck alone. A walk-forward backtest instead uses several
-sequential windows (via TimeSeriesSplit on the FULL dataset, not just the
-final 80%): fold 1 trains on the earliest data and tests on the next
-chunk, fold 2 trains on everything up to that point and tests on the
-chunk after that, and so on. This gives multiple independent estimates
-per stock, so "does this actually help" is based on evidence pooled
-across folds/stocks rather than one lucky/unlucky split.
-
-We also report the fold-to-fold spread (std) per stock, not just the
-pooled average -- a stock that beats baseline with wildly different
-error from fold to fold is a different, weaker finding than one that
-beats it consistently, and the pooled mean alone can't tell those apart.
-
-Reuses the exact same model-selection logic as train.py and
-train_direction.py (imported directly) so results are apples-to-apples
-with what's already being reported, just averaged over more windows.
-
-"""
 import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_absolute_error, accuracy_score

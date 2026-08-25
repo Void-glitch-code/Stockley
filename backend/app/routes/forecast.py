@@ -1,11 +1,3 @@
-"""
-Forecast endpoint: given a symbol, returns a multi-horizon predicted price
-path (1d, 5d, 20d by default) plus a confidence band derived from each
-horizon model's historical test-set residuals -- built for the frontend
-fan chart.
-
-Save as app/routes/forecast.py.
-"""
 import os
 import joblib
 import pandas as pd

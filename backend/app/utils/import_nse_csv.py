@@ -1,25 +1,3 @@
-"""
-One-time import for historical price data downloaded manually from NSE
-India's official website (nseindia.com), for the 10 Indian stocks.
-
-NSE's export format: DATE, SERIES, OPEN, HIGH, LOW, PREV. CLC, LTP, CLOSE,
-VWAP, 52W H, 52W L, VOLUME, VALUE, NO. OF TRADES
--- we only need DATE, OPEN, HIGH, LOW, CLOSE, VOLUME; the rest are ignored.
-
-Numbers use Indian-style comma grouping (e.g. "1,83,02,021") and dates are
-in DD-Mon-YY format (e.g. "17-Jul-26") -- both handled below.
-
-These are imported as their OWN separate stock records (e.g. "RELIANCE.NS"),
-distinct from the existing "RELIANCE.BSE" records populated by the Alpha
-Vantage fetcher -- NSE and BSE are different exchanges and can have
-slightly different prices, so they're tracked as separate listings rather
-than merged into one series.
-
-Usage:
-    Place CSVs in backend/data_import/nse/, named to match the plain
-    ticker, e.g. data_import/nse/RELIANCE.csv.
-    Then run: python -m app.utils.import_nse_csv
-"""
 import os
 import pandas as pd
 from sqlalchemy.orm import Session
