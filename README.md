@@ -1,6 +1,8 @@
 # Stockley
 
 **A stock market platform built for people who are new to investing — not a trading signal generator.**
+<img width="1908" height="903" alt="Screenshot 2026-08-07 190212" src="https://github.com/user-attachments/assets/d7deb245-7f2a-4916-90cb-45121dd83d3b" />
+
 
 Stockley shows real historical data across 30 US and Indian (NSE/BSE) stocks, evaluates its own forecasts honestly, and tries to teach the fundamentals along the way instead of pretending to have an edge it doesn't.
 
@@ -30,8 +32,7 @@ A full walk-forward backtest was run across all 30 stocks, comparing each model 
 | Direction model (up/down) | Classification | **[X]%** *(baseline: 50%)* |
 
 > **Bottom line:** across the full 30-stock backtest, neither the regression models nor the direction model reliably beat the naive baseline by a meaningful margin. That result is surfaced directly in the app (see the ticker tape) instead of hidden — Stockley would rather be useful and honest than impressive and wrong.
-
-
+> <img width="1640" height="713" alt="Screenshot 2026-08-07 190336" src="https://github.com/user-attachments/assets/2532655a-044c-4187-9e69-bc2f0fec2d42" />
 
 ## Tech stack
 
@@ -43,7 +44,6 @@ A full walk-forward backtest was run across all 30 stocks, comparing each model 
 | Frontend | Plain HTML/CSS/JS — no framework, no build step, no npm |
 | Charts | lightweight-charts, Chart.js, TradingView widget |
 
-The frontend deliberately isn't React/Tailwind — that was tried and dropped in favor of plain HTML/CSS/JS for stability, and to keep the whole project buildable and runnable without any tooling.
 
 ## Data
 
@@ -78,8 +78,6 @@ stockley/
 ## Project status
 
 Backend, ML pipeline, and frontend are complete. **Deployment incoming** — Docker (backend, frontend, Postgres) followed by Railway/Vercel.
-
-### Running locally (no Docker yet)
 
 You'll need Python 3.10.11, a local PostgreSQL instance, and an Alpha Vantage API key.
 
