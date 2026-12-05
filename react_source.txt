@@ -1,0 +1,586 @@
+﻿
+========================================
+FILE: .\stockley-react\src\App.jsx
+========================================
+import { useEffect, useState } from "react";
+import { Routes, Route } from "react-router-dom";
+
+import {
+  TrendingUp,
+  ChartNoAxesCombined,
+  Star,
+  GraduationCap,
+} from "lucide-react";
+
+import Sidebar from "./components/layout/Sidebar";
+import Topbar from "./components/layout/Topbar";
+import Dashboard from "./pages/Dashboard";
+
+import { checkBackend } from "./services/api";
+
+function PlaceholderPage({ title, description, icon: Icon }) {
+  return (
+    <section className="placeholder-page">
+      <div className="eyebrow">STOCKLEY WORKSPACE</div>
+
+      <h1>{title}<span>.</span></h1>
+
+      <p>{description}</p>
+
+      <div className="panel empty-section">
+        <Icon size={30} />
+        <h3>Module ready for implementation</h3>
+        <p>
+          This module will connect to your existing FastAPI backend.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function BackendStatus() {
+  const [status, setStatus] = useState("checking");
+
+  useEffect(() => {
+    let active = true;
+
+    checkBackend()
+      .then(() => {
+        if (active) setStatus("connected");
+      })
+      .catch(() => {
+        if (active) setStatus("offline");
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <span className={`backend-status ${status}`}>
+      <span className="indicator-dot" />
+      API {status.toUpperCase()}
+    </span>
+  );
+}
+
+export default function App() {
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  return (
+    <div className="app-shell">
+      <Sidebar
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+      />
+
+      <main className="main-area">
+        <Topbar onMenu={() => setMenuOpen(true)} />
+
+        <div className="page-content">
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+
+            <Route
+              path="/forecast"
+              element={
+                <PlaceholderPage
+                  title="Forecasting"
+                  description="Explore machine learning predictions and future price scenarios."
+                  icon={TrendingUp}
+                />
+              }
+            />
+
+            <Route
+              path="/performance"
+              element={
+                <PlaceholderPage
+                  title="Performance analytics"
+                  description="Evaluate historical returns and model performance."
+                  icon={ChartNoAxesCombined}
+                />
+              }
+            />
+
+            <Route
+              path="/watchlist"
+              element={
+                <PlaceholderPage
+                  title="Your watchlist"
+                  description="Follow the stocks that matter to you."
+                  icon={Star}
+                />
+              }
+            />
+
+            <Route
+              path="/learn"
+              element={
+                <PlaceholderPage
+                  title="Learning centre"
+                  description="Build your understanding of financial markets."
+                  icon={GraduationCap}
+                />
+              }
+            />
+          </Routes>
+        </div>
+
+        <footer className="app-footer">
+          <span>STOCKLEY Â© 2026</span>
+          <BackendStatus />
+          <span>EDUCATION Â· ANALYTICS Â· ML</span>
+        </footer>
+      </main>
+    </div>
+  );
+}
+
+========================================
+FILE: .\stockley-react\src\main.jsx
+========================================
+import React from "react";
+import ReactDOM from "react-dom/client";
+import { BrowserRouter } from "react-router-dom";
+
+import App from "./App";
+import "./index.css";
+import "./App.css";
+
+ReactDOM.createRoot(document.getElementById("root")).render(
+  <React.StrictMode>
+    <BrowserRouter>
+      <App />
+    </BrowserRouter>
+  </React.StrictMode>
+);
+
+========================================
+FILE: .\stockley-react\src\pages\Dashboard.jsx
+========================================
+import {
+  Globe,
+  TrendingUp,
+  Activity,
+  Star,
+  ArrowUpRight,
+} from "lucide-react";
+
+import StatCard from "../components/dashboard/StatCard";
+import MarketChart from "../components/dashboard/MarketChart";
+
+export default function Dashboard() {
+  return (
+    <>
+      <section className="dashboard-heading">
+        <div>
+          <div className="eyebrow">
+            YOUR MARKET INTELLIGENCE
+          </div>
+
+          <h1>
+            Market overview<span>.</span>
+          </h1>
+
+          <p>
+            Understand the markets. Explore the data.
+            Discover the patterns.
+          </p>
+        </div>
+
+        <div className="dashboard-tag">
+          <Activity size={15} />
+          Educational analytics
+        </div>
+      </section>
+
+      <section className="stats-grid">
+        <StatCard
+          title="Indian Markets"
+          value="â€”"
+          subtitle="Awaiting market data"
+          icon={Globe}
+        />
+
+        <StatCard
+          title="Global Markets"
+          value="â€”"
+          subtitle="Awaiting market data"
+          icon={TrendingUp}
+        />
+
+        <StatCard
+          title="Market Movers"
+          value="â€”"
+          subtitle="Awaiting market data"
+          icon={Activity}
+        />
+
+        <StatCard
+          title="Watchlist"
+          value="â€”"
+          subtitle="Your tracked stocks"
+          icon={Star}
+        />
+      </section>
+
+      <section className="dashboard-grid">
+        <div className="panel chart-panel">
+          <div className="panel-heading">
+            <div>
+              <div className="eyebrow">
+                MARKET INTELLIGENCE
+              </div>
+              <h2>Market performance</h2>
+            </div>
+
+            <button className="panel-action">
+              Historical analysis
+              <ArrowUpRight size={15} />
+            </button>
+          </div>
+
+          <div className="chart-controls">
+            <span className="chart-active-label">Market index</span>
+            <span>1D</span>
+            <span>1W</span>
+            <span>1M</span>
+            <span>1Y</span>
+            <span>ALL</span>
+          </div>
+
+          <div className="market-chart">
+            <MarketChart />
+          </div>
+        </div>
+
+        <div className="panel movers-panel">
+          <div className="panel-heading">
+            <div>
+              <div className="eyebrow">MARKET ACTIVITY</div>
+              <h2>Market movers</h2>
+            </div>
+
+            <TrendingUp size={19} className="gold" />
+          </div>
+
+          <div className="empty-section">
+            <Activity size={25} />
+            <h3>Awaiting market data</h3>
+            <p>Top gainers and losers will appear here.</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="panel watchlist-panel">
+        <div className="panel-heading">
+          <div>
+            <div className="eyebrow">PERSONAL TRACKER</div>
+            <h2>Watchlist overview</h2>
+          </div>
+
+          <button className="panel-action">
+            View all <ArrowUpRight size={15} />
+          </button>
+        </div>
+
+        <div className="empty-section watchlist-empty">
+          <Star size={25} />
+          <h3>Your watchlist starts here</h3>
+          <p>
+            Track Indian and international stocks in one place.
+          </p>
+        </div>
+      </section>
+
+      <div className="dashboard-disclaimer">
+        Stockley is an educational market analytics platform.
+        Predictions and historical data are not investment guarantees.
+      </div>
+    </>
+  );
+}
+
+========================================
+FILE: .\stockley-react\src\services\api.js
+========================================
+
+import axios from "axios";
+
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL,
+  timeout: 20000,
+  headers: {
+    "Content-Type": "application/json",
+  },
+});
+
+// Response interceptor for centralized error handling
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const message =
+      error.response?.data?.detail ||
+      error.message ||
+      "Something went wrong";
+
+    console.error("Stockley API Error:", message);
+
+    return Promise.reject(error);
+  }
+);
+
+export const checkBackend = async () => {
+  const response = await api.get("/health");
+  return response.data;
+};
+
+export default api;
+
+========================================
+FILE: .\stockley-react\src\components\dashboard\MarketChart.jsx
+========================================
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+} from "recharts";
+
+export default function MarketChart({ data = [] }) {
+  if (!data.length) {
+    return (
+      <div className="chart-empty">
+        <div className="chart-empty-icon">â†—</div>
+        <h3>Market data awaits</h3>
+        <p>
+          Historical market prices will appear here
+          after connecting to Stockley's API.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height={290}>
+      <LineChart data={data}>
+        <CartesianGrid
+          stroke="#292c34"
+          strokeDasharray="4 4"
+          vertical={false}
+        />
+
+        <XAxis
+          dataKey="date"
+          stroke="#858995"
+          tickLine={false}
+          axisLine={false}
+        />
+
+        <YAxis
+          stroke="#858995"
+          tickLine={false}
+          axisLine={false}
+          domain={["auto", "auto"]}
+        />
+
+        <Tooltip
+          contentStyle={{
+            background: "#191b21",
+            border: "1px solid #353943",
+            borderRadius: "8px",
+            color: "#fff",
+          }}
+        />
+
+        <Line
+          type="monotone"
+          dataKey="close"
+          stroke="#f2c64b"
+          strokeWidth={2}
+          dot={false}
+          activeDot={{ r: 5 }}
+        />
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+========================================
+FILE: .\stockley-react\src\components\dashboard\StatCard.jsx
+========================================
+export default function StatCard({
+  title,
+  value,
+  subtitle,
+  icon: Icon,
+}) {
+  return (
+    <article className="stat-card">
+      <div className="stat-card-top">
+        <span>{title}</span>
+
+        <div className="stat-card-icon">
+          <Icon size={19} />
+        </div>
+      </div>
+
+      <div className="stat-card-value">{value}</div>
+
+      <div className="stat-card-subtitle">{subtitle}</div>
+    </article>
+  );
+}
+
+========================================
+FILE: .\stockley-react\src\components\layout\Sidebar.jsx
+========================================
+
+import { NavLink } from "react-router-dom";
+
+import {
+  LayoutDashboard,
+  TrendingUp,
+  ChartNoAxesCombined,
+  Star,
+  GraduationCap,
+  Settings,
+  X,
+} from "lucide-react";
+
+const links = [
+  { name: "Overview", path: "/", icon: LayoutDashboard },
+  { name: "Forecasting", path: "/forecast", icon: TrendingUp },
+  { name: "Performance", path: "/performance", icon: ChartNoAxesCombined },
+  { name: "Watchlist", path: "/watchlist", icon: Star },
+  { name: "Learning", path: "/learn", icon: GraduationCap },
+];
+
+export default function Sidebar({ open, onClose }) {
+  return (
+    <>
+      {open && (
+        <div className="sidebar-overlay" onClick={onClose} />
+      )}
+
+      <aside className={`sidebar ${open ? "sidebar-open" : ""}`}>
+        <div className="brand">
+          <div className="brand-icon">
+            <ChartNoAxesCombined size={22} />
+          </div>
+
+          <span>
+            stockley<span className="brand-accent">.</span>
+          </span>
+
+          <button className="sidebar-close" onClick={onClose}>
+            <X size={19} />
+          </button>
+        </div>
+
+        <div className="sidebar-label">WORKSPACE</div>
+
+        <nav className="sidebar-nav">
+          {links.map(({ name, path, icon: Icon }) => (
+            <NavLink
+              key={path}
+              to={path}
+              end={path === "/"}
+              onClick={onClose}
+              className={({ isActive }) =>
+                `sidebar-link ${isActive ? "active" : ""}`
+              }
+            >
+              <Icon size={19} strokeWidth={1.8} />
+              <span>{name}</span>
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="sidebar-bottom">
+          <div className="learning-card">
+            <GraduationCap size={22} />
+
+            <h4>Understand the markets</h4>
+
+            <p>
+              Learn financial concepts and understand
+              the intelligence behind market movements.
+            </p>
+
+            <NavLink to="/learn" onClick={onClose}>
+              Explore learning â†’
+            </NavLink>
+          </div>
+
+          <div className="user-profile">
+            <div className="user-avatar">S</div>
+
+            <div>
+              <strong>Stockley User</strong>
+              <span>Personal workspace</span>
+            </div>
+
+            <Settings size={17} />
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+}
+
+========================================
+FILE: .\stockley-react\src\components\layout\Topbar.jsx
+========================================
+
+import { Menu, Search, Bell } from "lucide-react";
+import { useLocation } from "react-router-dom";
+
+const pageNames = {
+  "/": "Overview",
+  "/forecast": "Forecasting",
+  "/performance": "Performance",
+  "/watchlist": "Watchlist",
+  "/learn": "Learning Centre",
+};
+
+export default function Topbar({ onMenu }) {
+  const { pathname } = useLocation();
+
+  return (
+    <header className="topbar">
+      <div className="topbar-left">
+        <button className="menu-button" onClick={onMenu}>
+          <Menu size={21} />
+        </button>
+
+        <div className="breadcrumb">
+          Workspace <span>/</span>
+          {pageNames[pathname] || "Stock Details"}
+        </div>
+      </div>
+
+      <div className="topbar-right">
+        <div className="market-indicator">
+          <span className="indicator-dot" />
+          MARKET DATA
+        </div>
+
+        <button className="topbar-icon" aria-label="Search">
+          <Search size={19} />
+        </button>
+
+        <button className="topbar-icon" aria-label="Notifications">
+          <Bell size={19} />
+        </button>
+
+        <div className="topbar-avatar">S</div>
+      </div>
+    </header>
+  );
+}

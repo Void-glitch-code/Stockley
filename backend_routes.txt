@@ -1,0 +1,900 @@
+﻿========================================
+FILE: auth.py
+========================================
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import User
+from app.schemas_auth import UserRegister, UserOut, Token
+from app.security import hash_password, verify_password, create_access_token, get_current_user
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def register(payload: UserRegister, db: Session = Depends(get_db)):
+    existing = db.query(User).filter(User.email == payload.email).first()
+    if existing:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
+
+    user = User(email=payload.email, hashed_password=hash_password(payload.password))
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@router.post("/login", response_model=Token)
+def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    # OAuth2PasswordRequestForm's field is always called "username" even though
+    # we're using it as an email -- that's the standard form's naming, not ours.
+    user = db.query(User).filter(User.email == form_data.username).first()
+    if not user or not verify_password(form_data.password, user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    access_token = create_access_token(data={"sub": str(user.id)})
+    return {"access_token": access_token, "token_type": "bearer"}
+
+
+@router.get("/me", response_model=UserOut)
+def read_current_user(current_user: User = Depends(get_current_user)):
+    return current_user
+
+
+========================================
+FILE: forecast.py
+========================================
+import os
+import joblib
+import pandas as pd
+from fastapi import APIRouter, HTTPException, Depends
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import Stock, HistoricalPrice
+from app.ml.features import build_features
+from app.ml.train_forecast import MODELS_DIR, HORIZONS
+
+router = APIRouter(prefix="/api/stocks", tags=["forecast"])
+
+# ~90% band. Swap to 1.96 for a ~95% band if you'd rather match convention,
+# though 90% is arguably more honest given how few test rows some stocks have.
+Z_SCORE = 1.645
+
+
+class ForecastPoint(BaseModel):
+    horizon_days: int
+    predicted_price: float
+    lower_bound: float
+    upper_bound: float
+
+
+class ForecastResponse(BaseModel):
+    symbol: str
+    last_close: float
+    last_date: str
+    points: list[ForecastPoint]
+
+
+def load_price_history(db: Session, stock_id: int):
+    return (
+        db.query(HistoricalPrice)
+        .filter(HistoricalPrice.stock_id == stock_id)
+        .order_by(HistoricalPrice.date)
+        .all()
+    )
+
+
+@router.get("/{symbol}/forecast", response_model=ForecastResponse)
+def get_forecast(symbol: str, db: Session = Depends(get_db)):
+    stock = db.query(Stock).filter(Stock.symbol == symbol).first()
+    if not stock:
+        raise HTTPException(status_code=404, detail=f"Stock '{symbol}' not found")
+
+    price_rows = load_price_history(db, stock.id)
+    if not price_rows:
+        raise HTTPException(status_code=404, detail=f"No price history for '{symbol}'")
+
+    raw_df = pd.DataFrame([{
+        "date": r.date, "open": r.open, "high": r.high,
+        "low": r.low, "close": r.close, "volume": r.volume,
+    } for r in price_rows])
+
+    features_df, _ = build_features(raw_df)
+    if features_df.empty:
+        raise HTTPException(status_code=422, detail=f"Not enough data to forecast '{symbol}'")
+
+    latest_row = features_df.iloc[[-1]]  # most recent row -> input for every horizon
+    last_close = float(latest_row["close"].values[0])
+    last_date = str(latest_row["date"].values[0])[:10]
+
+    points = []
+    for horizon in HORIZONS:
+        model_path = os.path.join(MODELS_DIR, f"{symbol}_h{horizon}.joblib")
+        if not os.path.exists(model_path):
+            continue  # skip horizons that weren't trained (e.g. too little data for that stock)
+
+        bundle = joblib.load(model_path)
+        model = bundle["model"]
+        alpha = bundle["shrinkage_alpha"]
+        residual_std_pct = bundle["residual_std_pct"]
+
+        X_latest = latest_row[bundle["feature_cols"]]
+        predicted_return = model.predict(X_latest)[0]
+        shrunk_return = alpha * predicted_return
+        predicted_price = last_close * (1 + shrunk_return)
+
+        band_width = predicted_price * residual_std_pct * Z_SCORE
+        points.append(ForecastPoint(
+            horizon_days=horizon,
+            predicted_price=round(predicted_price, 2),
+            lower_bound=round(predicted_price - band_width, 2),
+            upper_bound=round(predicted_price + band_width, 2),
+        ))
+
+    if not points:
+        raise HTTPException(
+            status_code=422,
+            detail=f"No trained forecast models found for '{symbol}'. Run `python -m app.ml.train_forecast` first.",
+        )
+
+    return ForecastResponse(symbol=symbol, last_close=last_close, last_date=last_date, points=points)
+
+
+========================================
+FILE: market.py
+========================================
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import Stock, HistoricalPrice
+from app.schemas import TrendingResponse, TrendingStock
+
+router = APIRouter(
+    prefix="/api/market",
+    tags=["market"],
+)
+
+
+@router.get("/trending", response_model=TrendingResponse)
+def get_trending(db: Session = Depends(get_db)):
+    market = []
+
+    stocks = db.query(Stock).all()
+
+    for stock in stocks:
+
+        prices = (
+            db.query(HistoricalPrice)
+            .filter(HistoricalPrice.stock_id == stock.id)
+            .order_by(HistoricalPrice.date.desc())
+            .limit(2)
+            .all()
+        )
+
+        if len(prices) < 2:
+            continue
+
+        latest = prices[0]
+        previous = prices[1]
+
+        pct_change = (
+            (latest.close - previous.close)
+            / previous.close
+        ) * 100
+
+        market.append(
+            TrendingStock(
+                symbol=stock.symbol,
+                name=stock.name,
+                price=round(latest.close, 2),
+                pct_change=round(pct_change, 2),
+            )
+        )
+
+    gainers = sorted(
+        market,
+        key=lambda x: x.pct_change,
+        reverse=True,
+    )[:5]
+
+    losers = sorted(
+        market,
+        key=lambda x: x.pct_change,
+    )[:5]
+
+    return TrendingResponse(
+        gainers=gainers,
+        losers=losers,
+    )
+
+
+========================================
+FILE: performance.py
+========================================
+import numpy as np
+import pandas as pd
+from dateutil.relativedelta import relativedelta
+from fastapi import APIRouter, HTTPException, Depends
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import Stock, HistoricalPrice
+
+router = APIRouter(prefix="/api/stocks", tags=["performance"])
+
+
+RETURN_HORIZONS = {
+    "1W": relativedelta(weeks=1),
+    "1M": relativedelta(months=1),
+    "3M": relativedelta(months=3),
+    "6M": relativedelta(months=6),
+    "1Y": relativedelta(years=1),
+}
+
+
+class ReturnPoint(BaseModel):
+    pct_change: float | None
+    as_of_date: str | None
+    note: str | None = None
+
+
+class VolatilityPoint(BaseModel):
+    window_days: int
+    annualized_pct: float | None
+    note: str | None = None
+
+
+class FiftyTwoWeekRange(BaseModel):
+    low: float
+    high: float
+    current: float
+    position_pct: float  # 0 = at 52w low, 100 = at 52w high
+
+
+class PerformanceResponse(BaseModel):
+    symbol: str
+    as_of_date: str
+    returns: dict[str, ReturnPoint]
+    volatility: dict[str, VolatilityPoint]
+    fifty_two_week: FiftyTwoWeekRange | None
+
+
+def load_price_history(db: Session, stock_id: int) -> pd.DataFrame:
+    rows = (
+        db.query(HistoricalPrice)
+        .filter(HistoricalPrice.stock_id == stock_id)
+        .order_by(HistoricalPrice.date)
+        .all()
+    )
+    return pd.DataFrame([{"date": r.date, "close": r.close} for r in rows])
+
+
+def price_on_or_before(df: pd.DataFrame, target_date):
+    """Latest close on or before target_date, or None if no such row exists
+    (e.g. target_date predates the stock's earliest recorded price)."""
+    eligible = df[df["date"] <= target_date]
+    if eligible.empty:
+        return None
+    row = eligible.iloc[-1]
+    return float(row["close"]), row["date"]
+
+
+def compute_returns(df: pd.DataFrame, last_date, last_close: float) -> dict:
+    results = {}
+    earliest_available = df["date"].min()
+
+    for label, offset in RETURN_HORIZONS.items():
+        target_date = last_date - offset
+        if target_date < earliest_available:
+            results[label] = ReturnPoint(
+                pct_change=None, as_of_date=None,
+                note=f"Not enough history ({(last_date - earliest_available).days} days available)",
+            )
+            continue
+
+        found = price_on_or_before(df, target_date)
+        if found is None:
+            results[label] = ReturnPoint(pct_change=None, as_of_date=None, note="No matching price found")
+            continue
+
+        past_close, matched_date = found
+        pct_change = (last_close - past_close) / past_close * 100
+        results[label] = ReturnPoint(pct_change=round(pct_change, 2), as_of_date=str(matched_date)[:10])
+
+    # YTD is calendar-anchored to Jan 1, not a fixed lookback window
+    jan_1 = last_date.replace(month=1, day=1)
+    if jan_1 < earliest_available:
+        results["YTD"] = ReturnPoint(pct_change=None, as_of_date=None, note="Not enough history for YTD")
+    else:
+        found = price_on_or_before(df, jan_1)
+        if found is None:
+            results["YTD"] = ReturnPoint(pct_change=None, as_of_date=None, note="No matching price found")
+        else:
+            past_close, matched_date = found
+            pct_change = (last_close - past_close) / past_close * 100
+            results["YTD"] = ReturnPoint(pct_change=round(pct_change, 2), as_of_date=str(matched_date)[:10])
+
+    return results
+
+
+def compute_volatility(df: pd.DataFrame) -> dict:
+    """Annualized rolling volatility over the trailing 21 (~1M) and 63 (~3M)
+    trading days: std(daily % returns) * sqrt(252)."""
+    daily_returns = df["close"].pct_change().dropna()
+    results = {}
+    for window_label, window_days in [("1M", 21), ("3M", 63)]:
+        if len(daily_returns) < window_days:
+            results[window_label] = VolatilityPoint(
+                window_days=window_days, annualized_pct=None,
+                note=f"Not enough history ({len(daily_returns)} daily returns available)",
+            )
+            continue
+        recent = daily_returns.tail(window_days)
+        annualized_pct = float(recent.std() * np.sqrt(252) * 100)
+        results[window_label] = VolatilityPoint(window_days=window_days, annualized_pct=round(annualized_pct, 2))
+    return results
+
+
+def compute_52_week_range(df: pd.DataFrame, last_close: float):
+    window = df.tail(252)  # ~1 trading year; uses whatever's available if less
+    if len(window) < 5:
+        return None
+    low = float(window["close"].min())
+    high = float(window["close"].max())
+    position_pct = 50.0 if high == low else (last_close - low) / (high - low) * 100
+    return FiftyTwoWeekRange(low=low, high=high, current=last_close, position_pct=round(position_pct, 1))
+
+
+@router.get("/{symbol}/performance", response_model=PerformanceResponse)
+def get_performance(symbol: str, db: Session = Depends(get_db)):
+    stock = db.query(Stock).filter(Stock.symbol == symbol).first()
+    if not stock:
+        raise HTTPException(status_code=404, detail=f"Stock '{symbol}' not found")
+
+    df = load_price_history(db, stock.id)
+    if df.empty:
+        raise HTTPException(status_code=404, detail=f"No price history for '{symbol}'")
+
+    df["date"] = pd.to_datetime(df["date"])
+    df = df.sort_values("date").reset_index(drop=True)
+
+    last_row = df.iloc[-1]
+    last_date = last_row["date"]
+    last_close = float(last_row["close"])
+
+    return PerformanceResponse(
+        symbol=symbol,
+        as_of_date=str(last_date)[:10],
+        returns=compute_returns(df, last_date, last_close),
+        volatility=compute_volatility(df),
+        fifty_two_week=compute_52_week_range(df, last_close),
+    )
+
+
+========================================
+FILE: predict.py
+========================================
+import os
+import joblib
+import pandas as pd
+from datetime import datetime, timedelta
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import Stock, HistoricalPrice
+from app.ml.features import build_latest_features
+
+router = APIRouter(prefix="/api/predict", tags=["predict"])
+
+MODELS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "ml", "saved_models")
+DIRECTION_MODELS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "ml", "saved_models_direction")
+
+# If the model's training data is older than this many days vs. today's date,
+# flag the prediction as potentially stale (model hasn't seen recent prices).
+STALENESS_THRESHOLD_DAYS = 5
+
+
+@router.get("/{symbol}")
+def predict_next_close(symbol: str, db: Session = Depends(get_db)):
+    """
+    Predicts tomorrow's closing price for a stock, using its saved model.
+
+    Errors:
+      404 - stock doesn't exist in the database
+      503 - no trained model yet, not enough price history, or the saved
+            model file is unreadable/incompatible (e.g. feature set changed
+            since it was trained -- just retrain in that case)
+    """
+    symbol = symbol.upper()
+    stock = db.query(Stock).filter(Stock.symbol == symbol).first()
+    if stock is None:
+        raise HTTPException(status_code=404, detail=f"Stock '{symbol}' not found")
+
+    model_path = os.path.join(MODELS_DIR, f"{symbol}.joblib")
+    if not os.path.exists(model_path):
+        raise HTTPException(
+            status_code=503,
+            detail=f"No trained model available for '{symbol}' yet. Run `python -m app.ml.train` first.",
+        )
+
+    try:
+        bundle = joblib.load(model_path)
+        model, feature_cols = bundle["model"], bundle["feature_cols"]
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Saved model for '{symbol}' could not be loaded (it may be corrupted or "
+                   f"out of date). Re-run `python -m app.ml.train` to regenerate it.",
+        )
+
+    rows = (
+        db.query(HistoricalPrice)
+        .filter(HistoricalPrice.stock_id == stock.id)
+        .order_by(HistoricalPrice.date)
+        .all()
+    )
+    if not rows:
+        raise HTTPException(
+            status_code=503,
+            detail=f"No price history in the database for '{symbol}' yet. "
+                   f"Run `python -m app.utils.data_fetcher` first.",
+        )
+
+    raw_df = pd.DataFrame([{
+        "date": r.date, "open": r.open, "high": r.high,
+        "low": r.low, "close": r.close, "volume": r.volume,
+    } for r in rows])
+
+    latest_features = build_latest_features(raw_df)
+    if latest_features is None:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Not enough price history yet for '{symbol}' to compute a prediction "
+                   f"(need at least ~21 trading days for rolling features).",
+        )
+
+    try:
+        X = latest_features[feature_cols].to_frame().T
+        raw_predicted_return = float(model.predict(X)[0])
+        # Apply the same shrinkage-toward-baseline blend that was validated
+        # via CV during training -- serving the raw model output here would
+        # be inconsistent with what train.py actually evaluated and reported.
+        shrinkage_alpha = bundle.get("shrinkage_alpha", 1.0)  # default 1.0 for older model files
+        predicted_return = shrinkage_alpha * raw_predicted_return
+    except (KeyError, ValueError):
+        raise HTTPException(
+            status_code=503,
+            detail=f"Model for '{symbol}' expects different features than what's currently "
+                   f"available (likely trained on an older version of the feature pipeline). "
+                   f"Re-run `python -m app.ml.train` to regenerate it.",
+        )
+
+    today_close = float(latest_features["close"])
+    predicted_price = today_close * (1 + predicted_return)
+
+    # --- Staleness check: is this model trained on reasonably recent data? ---
+    is_stale = False
+    last_data_date = bundle.get("last_data_date")
+    if last_data_date:
+        try:
+            trained_on_date = datetime.strptime(last_data_date, "%Y-%m-%d").date()
+            latest_available_date = latest_features["date"]
+            if hasattr(latest_available_date, "date"):
+                latest_available_date = latest_available_date.date()
+            gap_days = (latest_available_date - trained_on_date).days
+            is_stale = gap_days > STALENESS_THRESHOLD_DAYS
+        except (ValueError, TypeError):
+            pass  # if metadata is missing/malformed (older model file), skip the check
+
+    response = {
+        "symbol": symbol,
+        "as_of_date": str(latest_features["date"]),
+        "last_close": round(today_close, 2),
+        "predicted_next_close": round(predicted_price, 2),
+        "predicted_change_pct": round(predicted_return * 100, 2),
+        "model_type": bundle.get("model_name", "unknown"),
+        "shrinkage_alpha": shrinkage_alpha,
+        "model_trained_at": bundle.get("trained_at"),
+        "model_is_stale": is_stale,
+    }
+    if is_stale:
+        response["stale_warning"] = (
+            "This model was trained on older data than what's now available. "
+            "Consider re-running `python -m app.ml.train` to refresh it."
+        )
+    return response
+
+
+@router.get("/{symbol}/direction")
+def predict_direction(symbol: str, db: Session = Depends(get_db)):
+    
+    symbol = symbol.upper()
+    stock = db.query(Stock).filter(Stock.symbol == symbol).first()
+    if stock is None:
+        raise HTTPException(status_code=404, detail=f"Stock '{symbol}' not found")
+
+    model_path = os.path.join(DIRECTION_MODELS_DIR, f"{symbol}.joblib")
+    if not os.path.exists(model_path):
+        raise HTTPException(
+            status_code=503,
+            detail=f"No trained direction model for '{symbol}' yet. "
+                   f"Run `python -m app.ml.train_direction` first.",
+        )
+
+    try:
+        bundle = joblib.load(model_path)
+        model, feature_cols = bundle["model"], bundle["feature_cols"]
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Saved direction model for '{symbol}' could not be loaded. "
+                   f"Re-run `python -m app.ml.train_direction` to regenerate it.",
+        )
+
+    rows = (
+        db.query(HistoricalPrice)
+        .filter(HistoricalPrice.stock_id == stock.id)
+        .order_by(HistoricalPrice.date)
+        .all()
+    )
+    if not rows:
+        raise HTTPException(
+            status_code=503,
+            detail=f"No price history in the database for '{symbol}' yet.",
+        )
+
+    raw_df = pd.DataFrame([{
+        "date": r.date, "open": r.open, "high": r.high,
+        "low": r.low, "close": r.close, "volume": r.volume,
+    } for r in rows])
+
+    latest_features = build_latest_features(raw_df)
+    if latest_features is None:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Not enough price history yet for '{symbol}' to compute a prediction.",
+        )
+
+    try:
+        X = latest_features[feature_cols].to_frame().T
+        predicted_class = int(model.predict(X)[0])
+        # predict_proba isn't guaranteed for every sklearn classifier config,
+        # so fall back gracefully if it's unavailable rather than crashing.
+        try:
+            confidence = float(model.predict_proba(X)[0][predicted_class])
+        except (AttributeError, IndexError):
+            confidence = None
+    except (KeyError, ValueError):
+        raise HTTPException(
+            status_code=503,
+            detail=f"Direction model for '{symbol}' expects different features than what's "
+                   f"currently available. Re-run `python -m app.ml.train_direction`.",
+        )
+
+    return {
+        "symbol": symbol,
+        "as_of_date": str(latest_features["date"]),
+        "predicted_direction": "up" if predicted_class == 1 else "down",
+        "confidence": round(confidence, 3) if confidence is not None else None,
+        "model_type": bundle.get("model_name", "unknown"),
+        "model_trained_at": bundle.get("trained_at"),
+        "caveat": (
+            "Per-stock accuracy at this data scale is noisy (small test sets). "
+            "Treat this as a slight statistical lean, not a confident forecast."
+        ),
+    }
+
+
+========================================
+FILE: stocks.py
+========================================
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from sqlalchemy import desc
+
+from app.database import get_db
+from app.models import Stock, HistoricalPrice
+from app.schemas import StockOut, StockDetailOut, HistoricalPriceOut
+from statistics import mean, stdev
+from app.schemas import ComparisonStock, ComparisonStats, ComparisonPoint, StockComparisonOut
+
+router = APIRouter(prefix="/api/stocks", tags=["stocks"])
+
+
+@router.get("", response_model=list[StockOut])
+def list_stocks(db: Session = Depends(get_db)):
+    """Returns all stocks tracked by Stockley."""
+    return db.query(Stock).order_by(Stock.symbol).all()
+
+
+@router.get("/{symbol}", response_model=StockDetailOut)
+def get_stock(symbol: str, days: int = 100, db: Session = Depends(get_db)):
+    """Returns stock info plus the last N days of historical prices (default 100)."""
+    stock = db.query(Stock).filter(Stock.symbol == symbol.upper()).first()
+    if stock is None:
+        raise HTTPException(status_code=404, detail=f"Stock '{symbol}' not found")
+
+    prices = (
+        db.query(HistoricalPrice)
+        .filter(HistoricalPrice.stock_id == stock.id)
+        .order_by(desc(HistoricalPrice.date))
+        .limit(days)
+        .all()
+    )
+    prices.reverse()  # oldest -> newest, easier for charting
+
+    return StockDetailOut(
+        id=stock.id,
+        symbol=stock.symbol,
+        name=stock.name,
+        sector=stock.sector,
+        last_price=stock.last_price,
+        prices=[HistoricalPriceOut.model_validate(p) for p in prices],
+    )
+
+
+@router.get("/{symbol}/chart", response_model=list[HistoricalPriceOut])
+def get_stock_chart(symbol: str, days: int = 100, db: Session = Depends(get_db)):
+    """Returns just the OHLCV series for charting (no stock metadata wrapper)."""
+    stock = db.query(Stock).filter(Stock.symbol == symbol.upper()).first()
+    if stock is None:
+        raise HTTPException(status_code=404, detail=f"Stock '{symbol}' not found")
+
+    prices = (
+        db.query(HistoricalPrice)
+        .filter(HistoricalPrice.stock_id == stock.id)
+        .order_by(desc(HistoricalPrice.date))
+        .limit(days)
+        .all()
+    )
+    prices.reverse()
+    return prices
+
+@router.get("/{symbol}/comparison", response_model=StockComparisonOut)
+def compare_stocks(
+    symbol: str,
+    compare_with: str,
+    db: Session = Depends(get_db),
+):
+    # Prevent comparing a stock with itself
+    if symbol.upper() == compare_with.upper():
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot compare a stock with itself."
+        )
+
+    stock_a = (
+        db.query(Stock)
+        .filter(Stock.symbol == symbol.upper())
+        .first()
+    )
+
+    if stock_a is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Stock '{symbol}' not found."
+        )
+
+    stock_b = (
+        db.query(Stock)
+        .filter(Stock.symbol == compare_with.upper())
+        .first()
+    )
+
+    if stock_b is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Stock '{compare_with}' not found."
+        )
+
+    prices_a = (
+        db.query(HistoricalPrice)
+        .filter(HistoricalPrice.stock_id == stock_a.id)
+        .order_by(HistoricalPrice.date)
+        .all()
+    )
+
+    prices_b = (
+        db.query(HistoricalPrice)
+        .filter(HistoricalPrice.stock_id == stock_b.id)
+        .order_by(HistoricalPrice.date)
+        .all()
+    )
+
+    if not prices_a or not prices_b:
+        raise HTTPException(
+            status_code=404,
+            detail="Historical price data missing."
+        )
+
+    series_a = {p.date: p.close for p in prices_a}
+    series_b = {p.date: p.close for p in prices_b}
+
+    common_dates = sorted(
+        set(series_a.keys()) & set(series_b.keys())
+    )
+
+    if len(common_dates) < 2:
+        raise HTTPException(
+            status_code=400,
+            detail="Not enough overlapping historical data."
+        )
+
+    closes_a = [series_a[d] for d in common_dates]
+    closes_b = [series_b[d] for d in common_dates]
+
+    base_a = closes_a[0]
+    base_b = closes_b[0]
+
+    normalized = []
+
+    for d, a, b in zip(common_dates, closes_a, closes_b):
+        normalized.append(
+            ComparisonPoint(
+                date=d,
+                stock_a=(a / base_a) * 100,
+                stock_b=(b / base_b) * 100,
+            )
+        )
+
+    return_a = ((closes_a[-1] - closes_a[0]) / closes_a[0]) * 100
+    return_b = ((closes_b[-1] - closes_b[0]) / closes_b[0]) * 100
+
+    daily_returns_a = []
+
+    for i in range(1, len(closes_a)):
+        daily_returns_a.append(
+            ((closes_a[i] - closes_a[i - 1]) / closes_a[i - 1]) * 100
+        )
+
+    daily_returns_b = []
+
+    for i in range(1, len(closes_b)):
+        daily_returns_b.append(
+            ((closes_b[i] - closes_b[i - 1]) / closes_b[i - 1]) * 100
+        )
+
+    volatility_a = stdev(daily_returns_a) if len(daily_returns_a) > 1 else 0
+    volatility_b = stdev(daily_returns_b) if len(daily_returns_b) > 1 else 0
+
+    if return_a > return_b:
+        winner = stock_a.symbol
+    elif return_b > return_a:
+        winner = stock_b.symbol
+    else:
+        winner = "Tie"
+
+    return StockComparisonOut(
+        stock_a=ComparisonStock(
+            symbol=stock_a.symbol,
+            name=stock_a.name,
+            sector=stock_a.sector,
+            return_pct=round(return_a, 2),
+            volatility=round(volatility_a, 2),
+        ),
+        stock_b=ComparisonStock(
+            symbol=stock_b.symbol,
+            name=stock_b.name,
+            sector=stock_b.sector,
+            return_pct=round(return_b, 2),
+            volatility=round(volatility_b, 2),
+        ),
+        comparison=ComparisonStats(
+            winner=winner,
+            normalized_series=normalized,
+        ),
+    )
+    
+
+
+========================================
+FILE: watchlist.py
+========================================
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import Stock, User, Watchlist
+from app.security import get_current_user
+
+router = APIRouter(prefix="/api/watchlist", tags=["watchlist"])
+
+
+class WatchlistAdd(BaseModel):
+    symbol: str
+
+
+class WatchlistItem(BaseModel):
+    symbol: str
+    name: str | None
+    sector: str | None
+    last_price: float | None
+    added_at: str
+
+
+@router.post("", response_model=WatchlistItem, status_code=status.HTTP_201_CREATED)
+def add_to_watchlist(
+    payload: WatchlistAdd,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    stock = db.query(Stock).filter(Stock.symbol == payload.symbol).first()
+    if not stock:
+        raise HTTPException(status_code=404, detail=f"Stock '{payload.symbol}' not found")
+
+    existing = (
+        db.query(Watchlist)
+        .filter(Watchlist.user_id == current_user.id, Watchlist.stock_id == stock.id)
+        .first()
+    )
+    if existing:
+        raise HTTPException(status_code=409, detail=f"'{payload.symbol}' is already in your watchlist")
+
+    entry = Watchlist(user_id=current_user.id, stock_id=stock.id)
+    db.add(entry)
+    db.commit()
+    db.refresh(entry)
+
+    return WatchlistItem(
+        symbol=stock.symbol, name=stock.name, sector=stock.sector,
+        last_price=stock.last_price, added_at=str(entry.added_at),
+    )
+
+
+@router.get("", response_model=list[WatchlistItem])
+def get_watchlist(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    entries = (
+        db.query(Watchlist)
+        .filter(Watchlist.user_id == current_user.id)
+        .order_by(Watchlist.added_at.desc())
+        .all()
+    )
+    return [
+        WatchlistItem(
+            symbol=e.stock.symbol, name=e.stock.name, sector=e.stock.sector,
+            last_price=e.stock.last_price, added_at=str(e.added_at),
+        )
+        for e in entries
+    ]
+
+
+@router.delete("/{symbol}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_from_watchlist(
+    symbol: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    stock = db.query(Stock).filter(Stock.symbol == symbol).first()
+    if not stock:
+        raise HTTPException(status_code=404, detail=f"Stock '{symbol}' not found")
+
+    entry = (
+        db.query(Watchlist)
+        .filter(Watchlist.user_id == current_user.id, Watchlist.stock_id == stock.id)
+        .first()
+    )
+    if not entry:
+        raise HTTPException(status_code=404, detail=f"'{symbol}' is not in your watchlist")
+
+    db.delete(entry)
+    db.commit()
+    return None
+
+
+========================================
+FILE: __init__.py
+========================================
+
+

@@ -562,3 +562,137 @@
     display: none;
   }
 }
+/* DASHBOARD ERROR */
+
+.dashboard-error {
+  padding: 16px;
+  margin-bottom: 20px;
+  border-color: rgba(235, 87, 87, 0.3);
+}
+
+/* MARKET MOVERS AND STOCK LIST */
+
+.movers-list,
+.stock-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 18px;
+}
+
+.mover-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.mover-item:last-child {
+  border-bottom: none;
+}
+
+.mover-item > div:first-child strong,
+.mover-item > div:first-child span,
+.mover-value strong,
+.mover-value span {
+  display: block;
+}
+
+.mover-item strong {
+  font-size: 12px;
+}
+
+.mover-item span {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.mover-value {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.mover-value strong {
+  color: var(--text);
+  font-family: 'DM Mono', monospace;
+}
+
+.mover-value .positive {
+  color: var(--green);
+}
+
+.mover-value .negative {
+  color: var(--red);
+}
+
+/* REFRESH BUTTON */
+
+.panel-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* RESPONSIVE STOCK LIST */
+
+@media (max-width: 500px) {
+  .mover-item {
+    gap: 8px;
+  }
+
+  .mover-value strong {
+    font-size: 11px;
+  }
+}
+
+
+/* HISTORICAL CHART CONTROLS */
+
+.chart-select {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 9px 12px;
+  font-size: 11px;
+  outline: none;
+  max-width: 170px;
+  cursor: pointer;
+}
+
+.chart-select:focus {
+  border-color: var(--gold);
+}
+
+.chart-select option {
+  background: #191b21;
+  color: #fff;
+}
+
+.chart-period {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 12px;
+  color: var(--muted);
+  font: 10px 'DM Mono', monospace;
+  cursor: pointer;
+  transition: .2s;
+}
+
+.chart-period:hover {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.chart-period.active {
+  background: rgba(242, 198, 75, .1);
+  color: var(--gold);
+  border-color: rgba(242, 198, 75, .45);
+}
+
+.chart-period:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
